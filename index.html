@@ -360,18 +360,6 @@
                 margin-right: auto;
             }
 
-            /* 遮弹幕：覆盖画面顶部弹幕密集区的渐变遮罩（第三方 iframe 弹幕无法从父页面删除，仅作视觉遮挡缓解） */
-            .danmaku-mask {
-                position: absolute;
-                top: 0; left: 0; right: 0;
-                height: 42%;
-                z-index: 5;
-                pointer-events: none;
-                background: linear-gradient(to bottom, rgba(8,14,24,.92) 0%, rgba(8,14,24,.72) 45%, rgba(8,14,24,0) 100%);
-                transition: opacity .25s;
-            }
-            .danmaku-mask.hidden { opacity: 0; }
-
             #video-player {
                 position: absolute;
                 top: 0;
@@ -1007,7 +995,6 @@
             <div class="player-container">
                 <div class="video-wrapper">
                     <iframe id="video-player" allow="fullscreen; autoplay" allowfullscreen></iframe>
-                    <div class="danmaku-mask" id="danmaku-mask" title="遮罩第三方播放器弹幕，点击按钮可切换"></div>
                 </div>
                 <div class="player-controls">
                     <div class="player-info">
@@ -1019,10 +1006,6 @@
                         </div>
                     </div>
                     <div class="player-actions">
-                        <div class="action-btn" id="danmaku-btn" title="遮挡/显示第三方播放器弹幕（弹幕由第三方加载，无法彻底删除）">
-                            <i class="fas fa-eye-slash"></i>
-                            <span>遮弹幕</span>
-                        </div>
                         <div class="action-btn" id="download-btn" title="下载当前视频最高清版本到本地">
                             <i class="fas fa-download"></i>
                             <span>下载视频</span>
@@ -1302,26 +1285,26 @@
                 const tabs = document.querySelectorAll('.tab');
                 const tabContents = document.querySelectorAll('.tab-content');
                 const apiList = [ {
-                    value: "https://aibox.eu.org/?url=",
-                    label: "接口0 臻享解析"
-                }, {
-                    value: "https://jx.lxyy.club/index.php?url=",
-                    label: "接口1 LX解析"
-                }, {
-                    value: "https://jx.202617.xyz/tv.php?url=",
-                    label: "接口2 七哥解析"
-                }, {
-                    value: "https://bfq.txnp.cn/player?url=",
-                    label: "接口3 TXNP解析"
+                    value: "https://bd.jx.cn/?url=",
+                    label: "接口0 冰豆解析（纯净）"
                 }, {
                     value: "https://jiexi.789jiexi.com/?url=",
-                    label: "接口4 789解析"
+                    label: "接口1 789解析"
                 }, {
-                    value: "https://bd.jx.cn/?url=",
-                    label: "接口5 冰豆解析"
+                    value: "https://jx.lxyy.club/index.php?url=",
+                    label: "接口2 LX解析"
+                }, {
+                    value: "https://jx.202617.xyz/tv.php?url=",
+                    label: "接口3 七哥解析"
+                }, {
+                    value: "https://bfq.txnp.cn/player?url=",
+                    label: "接口4 TXNP解析"
                 }, {
                     value: "https://free.maccms.xyz/?url=",
-                    label: "接口6 麒麟解析"
+                    label: "接口5 麒麟解析"
+                }, {
+                    value: "https://aibox.eu.org/?url=",
+                    label: "接口6 臻享解析"
                 } ]
                 initApiHtml();
 
@@ -1334,6 +1317,17 @@
                     apiSelect.innerHTML = apiHtml;
                 }
 
+                // 清除旧版接口记忆，强制使用列表第一个（纯净播放器）作为默认；
+                // 用户之后手动切换的选择仍会被正常保存。同时清理已废弃的遮弹幕偏好。
+                try {
+                    const legacyApis = ['https://aibox.eu.org/?url=', 'https://bd.jx.cn/?url='];
+                    const savedApi = localStorage.getItem('PLAY_VIP_API');
+                    if (!savedApi || legacyApis.indexOf(savedApi) !== -1 || localStorage.getItem('vip_default_reset') !== '1') {
+                        localStorage.removeItem('PLAY_VIP_API');
+                        localStorage.setItem('vip_default_reset', '1');
+                    }
+                    localStorage.removeItem('vip_danmaku_mask');
+                } catch (e) {}
                 let apiHistory = localStorage.getItem('PLAY_VIP_API');
                 if (apiHistory && apiList.some(e => e.value === apiHistory)) {
                     apiSelect.value = apiHistory
@@ -2134,22 +2128,6 @@
                     }
                 }
                 document.getElementById('download-btn').addEventListener('click', downloadVideo);
-
-                // ===== 遮弹幕开关（缓解第三方 iframe 弹幕）=====
-                const danmakuMask = document.getElementById('danmaku-mask');
-                const danmakuBtn = document.getElementById('danmaku-btn');
-                // 默认开启遮挡；记忆用户选择
-                let maskOn = localStorage.getItem('vip_danmaku_mask') !== 'off';
-                function applyDanmakuMask() {
-                    if (!danmakuMask || !danmakuBtn) return;
-                    danmakuMask.classList.toggle('hidden', !maskOn);
-                    danmakuBtn.classList.toggle('active', maskOn);
-                    danmakuBtn.querySelector('i').className = maskOn ? 'fas fa-eye-slash' : 'fas fa-eye';
-                    danmakuBtn.querySelector('span').textContent = maskOn ? '遮弹幕' : '显弹幕';
-                    localStorage.setItem('vip_danmaku_mask', maskOn ? 'on' : 'off');
-                }
-                if (danmakuBtn) danmakuBtn.addEventListener('click', () => { maskOn = !maskOn; applyDanmakuMask(); showToast(maskOn ? '已遮挡弹幕' : '已显示弹幕'); });
-                applyDanmakuMask();
 
                 // 初始化
                 renderHistory();
