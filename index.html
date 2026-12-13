@@ -1433,8 +1433,43 @@
 
                 // ===== 下载功能：当前视频真实源 =====
                 let currentRealM3u8 = '';   // 无损云模式的真实 m3u8 直链
-                let currentIframeSrc = '';  // 链接解析模式的第三方解析页地址
+                let currentIframeSrc = '';  // 链接解析模式的第三方解析页地址（仅供后台提取，不再铺进播放器）
                 let currentVideoName = 'video';
+
+                // ===== 纯净播放器状态 =====
+                // 'idle' 初始 / 'loading' 提取中 / 'guide' 无广告提示 / 'play' 纯净播放器
+                let iframeNoticeMode = 'idle';
+
+                // 生成纯净提示页（完全同源，无任何第三方脚本/广告）
+                function buildNoticeHtml(title, lines, spin) {
+                    const items = lines.map(t => '<p>' + t + '</p>').join('');
+                    const lead = spin
+                        ? '<div class="sp"></div>'
+                        : '<div class="ic">&#9888;</div>';
+                    return '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8">' +
+                        '<meta name="viewport" content="width=device-width,initial-scale=1">' +
+                        '<style>*{margin:0;padding:0;box-sizing:border-box}html,body{height:100%}' +
+                        'body{background:#0b1220;color:#c8d5e5;display:flex;align-items:center;justify-content:center;' +
+                        'text-align:center;padding:26px;line-height:1.85;font-family:-apple-system,"PingFang SC",sans-serif}' +
+                        '.box{max-width:460px}h3{color:#fff;font-size:17px;margin:14px 0 12px}' +
+                        'p{font-size:13px;color:#8fa3bd;margin:0 0 10px}b{color:#38bdf8}' +
+                        '.ic{font-size:38px;color:#f59e0b}.sp{width:36px;height:36px;margin:0 auto;' +
+                        'border:3px solid rgba(255,255,255,.15);border-top-color:#38bdf8;border-radius:50%;' +
+                        'animation:r .8s linear infinite}@keyframes r{to{transform:rotate(360deg)}}' +
+                        '.tag{display:inline-block;margin-top:12px;padding:6px 14px;' +
+                        'border:1px solid rgba(56,189,248,.4);border-radius:20px;color:#38bdf8;font-size:12px}' +
+                        '</style></head><body><div class="box">' + lead +
+                        '<h3>' + title + '</h3>' + items +
+                        '<span class="tag">纯净播放 · 无广告 · 无弹幕 · 无账号</span>' +
+                        '</div></body></html>';
+                }
+
+                // 在 iframe 里显示纯净提示页（绝不加载第三方广告页面）
+                function setIframeNotice(html, mode) {
+                    iframeNoticeMode = mode;
+                    videoPlayer.removeAttribute('src');
+                    videoPlayer.srcdoc = html;
+                }
 
                 // 解析视频
                 function parseVideo(url) {
@@ -1461,29 +1496,59 @@
                         return;
                     }
 
-                    // 先展示第三方接口作为回退，同时后台尝试提取直链改用纯净播放器
-                    videoPlayer.src = videoSrc;
-                    playerStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 解析中（尝试纯净播放）...';
+                    // 无广告策略：绝不把带广告的第三方解析页铺进播放器。
+                    // 先显示本站纯净"提取中"页面，后台仅尝试提取真实直链。
+                    setIframeNotice(
+                        buildNoticeHtml('正在后台提取纯净播放源…', [
+                            '正在尝试获取无广告视频直链，请稍候…',
+                            '本站不会嵌入第三方播放器页面（含广告/弹幕/账号）。'
+                        ], true),
+                        'loading'
+                    );
+                    playerStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 正在提取纯净播放源…';
                     saveToHistory(url);
-                    showToast('正在解析视频源...');
+                    showToast('正在后台提取无广告播放源…');
 
-                    // 后台尝试定位真实 m3u8，成功则以纯净播放器替换
+                    // 提取成功 → 纯净播放器；失败 → 提示改用「在线搜剧」，绝不回退到广告页
+                    // 加一道超时，避免后台多代理抓取过久导致一直转圈
+                    let settled = false;
+                    const failOnce = () => { if (!settled) { settled = true; showExtractFail(); } };
+                    const okOnce = (u) => {
+                        if (settled) return;
+                        if (u && /\.m3u8|\.mp4/i.test(u)) {
+                            settled = true;
+                            currentRealM3u8 = u;
+                            playClean(u);
+                            playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放中（无广告）';
+                            showToast('已切换到纯净播放器（无广告/弹幕/账号）');
+                        }
+                    };
                     if (typeof dlAutoLocate === 'function') {
-                        dlAutoLocate().then(function(u){
-                            if (u && /\.m3u8|\.mp4/i.test(u)) {
-                                currentRealM3u8 = u;
-                                playClean(u);
-                                playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放中';
-                                showToast('已切换到纯净播放器（无弹幕/账号）');
-                            } else {
-                                playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 播放中（第三方源）';
-                            }
-                        }).catch(function(){});
+                        dlAutoLocate().then(u => { if (u) okOnce(u); else failOnce(); }).catch(failOnce);
+                        setTimeout(failOnce, 15000);
+                    } else {
+                        failOnce();
                     }
+                }
+
+                // 提取失败：纯净提示页，引导到无广告的「在线搜剧」
+                function showExtractFail() {
+                    setIframeNotice(
+                        buildNoticeHtml('该链接暂无法提取无广告播放源', [
+                            '该视频的真实地址受第三方站点保护，无法在纯净播放器中直接播放。',
+                            '为保证<b>无广告、无弹幕、无账号</b>，本站不再嵌入第三方播放页面。',
+                            '请改用上方 <b>「在线搜剧」</b> 搜索片名观看，或直接粘贴 <b>m3u8 / mp4 直链</b>。'
+                        ], false),
+                        'guide'
+                    );
+                    playerStatus.innerHTML = '<i class="fas fa-info-circle"></i> 请改用在线搜剧';
+                    showToast('无法提取无广告源，请用在线搜剧', 'error');
                 }
 
                 // 用本站纯净播放器播放 m3u8 直链
                 function playClean(m3u8Url) {
+                    iframeNoticeMode = 'play';
+                    videoPlayer.removeAttribute('srcdoc');
                     videoPlayer.src = 'player.html?url=' + encodeURIComponent(m3u8Url);
                 }
 
@@ -1536,23 +1601,10 @@
 
                 // 播放器事件
                 videoPlayer.addEventListener('load', function() {
-                    const isClean = (videoPlayer.getAttribute('src') || '').indexOf('player.html') === 0;
-                    playerStatus.innerHTML = isClean
-                        ? '<i class="fas fa-play-circle"></i> 纯净播放中（无弹幕/账号）'
-                        : '<i class="fas fa-play-circle"></i> 已加载 - 视频播放中';
-                    showToast(isClean ? '纯净播放器已就绪' : '解析成功，开始播放...');
-                    // postMessage 兜底自动播放（跨域合法，播放器收到就播，收不到无副作用）
-                    const tryAutoPlay = () => {
-                        const msgs = [
-                            {type:'play'}, {event:'play'}, {method:'play'},
-                            {type:'art',method:'play'}, {type:'dplayer',method:'play'},
-                            {type:'videojs',method:'play'}, {type:'ckplayer',method:'play'},
-                            {type:'jwplayer',method:'play'}
-                        ];
-                        msgs.forEach(m => { try { videoPlayer.contentWindow.postMessage(m, '*'); } catch(e) {} });
-                    };
-                    setTimeout(tryAutoPlay, 2000);
-                    setTimeout(tryAutoPlay, 5000);
+                    // srcdoc 提示页加载：不改动播放状态，避免误报"解析成功"
+                    if (iframeNoticeMode !== 'play') return;
+                    playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放中（无弹幕/账号/广告）';
+                    showToast('纯净播放器已就绪');
                 });
 
                 // 全屏功能
@@ -1588,19 +1640,18 @@
                     localStorage.setItem('PLAY_VIP_API', apiSelect.value || '');
                 })
 
-                // 刷新播放器
+                // 刷新播放器（仅纯净播放源可刷新；提示页模式跳过）
                 refreshBtn.addEventListener('click', function() {
-                    if (videoPlayer.src) {
-                        const currentSrc = videoPlayer.src;
-                        videoPlayer.src = '';
-                        setTimeout( () => {
-                            videoPlayer.src = currentSrc;
-                            showToast('播放器已刷新');
-                        }
-                        , 100);
-                    } else {
-                        showToast('请先解析视频', 'error');
+                    if (iframeNoticeMode !== 'play' || !videoPlayer.src) {
+                        showToast('当前没有可刷新的播放源，请先用在线搜剧播放', 'error');
+                        return;
                     }
+                    const currentSrc = videoPlayer.src;
+                    videoPlayer.src = '';
+                    setTimeout( () => {
+                        videoPlayer.src = currentSrc;
+                        showToast('播放器已刷新');
+                    }, 100);
                 });
 
                 // 标签切换功能
@@ -1727,7 +1778,7 @@
                 }
                 function wsyzyPanelShow(html) {
                     wsyzyPanel.innerHTML = html +
-                        '<div class="ws-support">视频内的广告请勿轻信，可快进跳过 · 觉得好用可以 <a href="https://blog.88lin.eu.org/coffee" target="_blank" rel="noopener">小额赞助</a>，支持服务器与开发成本</div>';
+                        '<div class="ws-support">视频内的广告请勿轻信，可快进跳过</div>';
                     wsyzyPanel.style.display = 'block';
                     wsyzyPanel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
                 }
@@ -2010,24 +2061,6 @@
                         if (u2) return u2;
                     } catch (e) {}
 
-                    // 5) 从 iframe src 里找出被编码的原始视频地址，尝试公共解析接口
-                    try {
-                        const q = currentIframeSrc.match(/[?&]url=([^&]+)/i);
-                        if (q) {
-                            const orig = decodeURIComponent(q[1]);
-                            const publicApis = [
-                                'https://api.m3u8.live/api.php?url=',
-                                'https://jx.202617.xyz/api.php?url=',
-                            ];
-                            for (const api of publicApis) {
-                                try {
-                                    const t = await dlFetch(api + encodeURIComponent(orig), false);
-                                    const u = dlScanText(t, api);
-                                    if (u) return u;
-                                } catch (e) {}
-                            }
-                        }
-                    } catch (e) {}
                     return '';
                 }
 
