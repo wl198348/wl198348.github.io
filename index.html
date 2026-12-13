@@ -1445,22 +1445,46 @@
                     lastParseUrl = url;   // 记录，供切回链接解析模式时回填
 
                     const api = apiSelect.value;
-                    // 添加autoplay参数确保视频自动播放
                     const videoSrc = api + encodeURIComponent(url) + '&autoplay=1';
 
-                    // 记录下载所需信息（链接解析模式：第三方解析页地址）
                     currentRealM3u8 = '';
                     currentIframeSrc = videoSrc;
                     currentVideoName = 'video';
 
-                    // 设置播放器源
+                    // 若用户直接粘贴的就是 m3u8/mp4 直链，直接用自家纯净播放器播放
+                    if (/\.m3u8(\?|$)/i.test(url) || /\.mp4(\?|$)/i.test(url)) {
+                        currentRealM3u8 = url;
+                        playClean(url);
+                        playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放中';
+                        saveToHistory(url);
+                        showToast('已用纯净播放器打开');
+                        return;
+                    }
+
+                    // 先展示第三方接口作为回退，同时后台尝试提取直链改用纯净播放器
                     videoPlayer.src = videoSrc;
-                    playerStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 加载中...';
-
-                    // 保存到历史记录
+                    playerStatus.innerHTML = '<i class="fas fa-spinner fa-spin"></i> 解析中（尝试纯净播放）...';
                     saveToHistory(url);
+                    showToast('正在解析视频源...');
 
-                    showToast('开始解析...');
+                    // 后台尝试定位真实 m3u8，成功则以纯净播放器替换
+                    if (typeof dlAutoLocate === 'function') {
+                        dlAutoLocate().then(function(u){
+                            if (u && /\.m3u8|\.mp4/i.test(u)) {
+                                currentRealM3u8 = u;
+                                playClean(u);
+                                playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放中';
+                                showToast('已切换到纯净播放器（无弹幕/账号）');
+                            } else {
+                                playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 播放中（第三方源）';
+                            }
+                        }).catch(function(){});
+                    }
+                }
+
+                // 用本站纯净播放器播放 m3u8 直链
+                function playClean(m3u8Url) {
+                    videoPlayer.src = 'player.html?url=' + encodeURIComponent(m3u8Url);
                 }
 
                 // 保存到历史记录
@@ -1512,8 +1536,11 @@
 
                 // 播放器事件
                 videoPlayer.addEventListener('load', function() {
-                    playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 已加载 - 视频播放中';
-                    showToast('解析成功，开始播放...');
+                    const isClean = (videoPlayer.getAttribute('src') || '').indexOf('player.html') === 0;
+                    playerStatus.innerHTML = isClean
+                        ? '<i class="fas fa-play-circle"></i> 纯净播放中（无弹幕/账号）'
+                        : '<i class="fas fa-play-circle"></i> 已加载 - 视频播放中';
+                    showToast(isClean ? '纯净播放器已就绪' : '解析成功，开始播放...');
                     // postMessage 兜底自动播放（跨域合法，播放器收到就播，收不到无副作用）
                     const tryAutoPlay = () => {
                         const msgs = [
@@ -1756,8 +1783,9 @@
                         currentIframeSrc = '';
                         currentVideoName = name + '_' + (ep.name || ('第' + (eps.indexOf(ep) + 1) + '集'));
 
-                        videoPlayer.src = WSYZY_PLAYER + encodeURIComponent(ep.url) + '&autoplay=1';
-                        playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 正在播放「' + esc(name) + '」· ' + esc(ep.name || '');
+                        // 用本站纯净播放器播放真实 m3u8（无弹幕、无账号）
+                        playClean(ep.url);
+                        playerStatus.innerHTML = '<i class="fas fa-play-circle"></i> 纯净播放「' + esc(name) + '」· ' + esc(ep.name || '');
                         document.querySelector('.player-container').scrollIntoView({ behavior: 'smooth' });
                         const idx = eps.indexOf(ep);
                         saveWsyzyHistory(id, name, eps, idx < 0 ? 0 : idx);
