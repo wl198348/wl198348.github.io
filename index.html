@@ -1696,10 +1696,23 @@
                     { key: 'zuida', name: '最大', api: 'https://api.zuidapi.com/api.php/provide/vod/' },
                     { key: 'hongniu', name: '红牛', api: 'https://www.hongniuzy2.com/api.php/provide/vod/' }
                 ];
-                // 跨域代理（Cloudflare Worker）。部署后访问 ?setproxy=地址 自动写入。
+                // 跨域代理：优先用显式配置（?setproxy=）；
+                // 自建部署（飞牛 NAS / 本地 / 任意非 GitHub Pages 域名）自动使用同源内置代理 /proxy，零配置。
                 function getProxyBase() {
-                    try { return (localStorage.getItem('vip_worker_proxy') || '').replace(/\/+$/, ''); }
-                    catch (e) { return ''; }
+                    try {
+                        const explicit = (localStorage.getItem('vip_worker_proxy') || '').replace(/\/+$/, '');
+                        if (explicit) return explicit;
+                    } catch (e) {}
+                    try {
+                        const host = location.hostname;
+                        const isPages = /(^|\.)github\.io$/i.test(host);
+                        if (!isPages && host) return location.origin + '/proxy';
+                    } catch (e) {}
+                    return '';
+                }
+                // 是否为 NAS/本地自建部署（用于提示文案区分）
+                function isSelfHosted() {
+                    try { return !/(^|\.)github\.io$/i.test(location.hostname); } catch (e) { return false; }
                 }
                 // 从 URL 读取 ?setproxy= 并保存
                 (function () {
@@ -1995,6 +2008,8 @@
                     if (!merged.length) {
                         if (!base) {
                             wsyzyPanelShow('<div class="ws-note"><i class="fas fa-exclamation-circle"></i> 搜索失败：本机网络受限，公共代理不稳定。<br><br>建议部署免费加速代理（一次性配置，永久可用）：<br>1. 打开 Cloudflare 创建 Worker，粘贴部署说明里的代码<br>2. 得到地址后访问 <b>?setproxy=你的地址</b><br>配置后搜索将稳定可用。</div>');
+                        } else if (isSelfHosted()) {
+                            wsyzyPanelShow('<div class="ws-note"><i class="fas fa-exclamation-circle"></i> 未搜到「' + esc(kw) + '」。<br>本站为 NAS 自建部署，搜索走容器内内置代理。<br>若持续无结果，请确认 NAS 能访问外网，或换个剧名重试。</div>');
                         } else {
                             wsyzyPanelShow('<div class="ws-note"><i class="fas fa-exclamation-circle"></i> 未搜到「' + esc(kw) + '」，换个剧名或稍后再试。</div>');
                         }
